@@ -1,0 +1,14 @@
+<RCC>
+    <qresource prefix="/">
+        <file alias="Main.qml">Main.qml</file>
+        <file alias="ChartCell.qml">ChartCell.qml</file>
+        <file alias="DeskView.qml">DeskView.qml</file>
+        <file alias="HeaderButton.qml">HeaderButton.qml</file>
+        <file alias="IndicatorDialog.qml">IndicatorDialog.qml</file>
+        <file alias="LayoutIcon.qml">LayoutIcon.qml</file>
+        <file alias="MarketPicker.qml">MarketPicker.qml</file>
+        <file alias="NumberBox.qml">NumberBox.qml</file>
+        <file alias="osprey.svg">../share/osprey.svg</file>
+        <file alias="i18n/en.json">i18n/en.json</file>
+    </qresource>
+</RCC>

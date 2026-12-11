@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Osprey
+GenericName=Market Charts
+Comment=Live crypto market charts and indicators, desks of them, view only
+Exec=osprey
+Icon=osprey
+Terminal=false
+Categories=Office;Finance;
+Keywords=chart;charts;crypto;kraken;bitcoin;market;indicators;trading;
+StartupWMClass=osprey
