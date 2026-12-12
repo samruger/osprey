@@ -10,7 +10,17 @@ ApplicationWindow {
     minimumWidth: 720
     minimumHeight: 480
     visible: true
-    title: desks.length && desks[current] ? "Osprey — " + desks[current].name : "Osprey"
+    // The window title follows the focused chart: "BTC/USD · 1h — Desk 1 — Osprey".
+    property Item activeDesk: null
+    readonly property Item activeChart: activeDesk ? activeDesk.focusedCell : null
+    title: {
+        const parts = []
+        if (activeChart && activeChart.chart.symbol)
+            parts.push(activeChart.chart.symbol + " · " + feed.intervalLabel(activeChart.chart.interval))
+        if (desks.length && desks[current]) parts.push(desks[current].name)
+        parts.push("Osprey")
+        return parts.join(" — ")
+    }
 
     readonly property var ui: schemes.ui
     color: ui.bg

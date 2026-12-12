@@ -11,6 +11,12 @@ Rectangle {
     property int revision: 0
     property int focusIndex: 0
     property int maximized: -1
+    // The chart that has focus, for the window title. Cells set it themselves.
+    property Item focusedCell: null
+    readonly property bool shown: index === win.current
+    onShownChanged: if (shown) win.activeDesk = desk
+    Component.onCompleted: if (shown) win.activeDesk = desk
+    Component.onDestruction: if (win.activeDesk === desk) win.activeDesk = null
 
     readonly property var cells: revision >= 0 ? (win.layouts[model.layout] || win.layouts["1"]) : []
 
@@ -42,6 +48,9 @@ Rectangle {
             width: solo ? desk.width : Math.round((r[0] + r[2]) * desk.width) - x
             height: solo ? desk.height : Math.round((r[1] + r[3]) * desk.height) - y
             onActivated: desk.focusIndex = index
+            onFocusedChanged: if (focused) desk.focusedCell = this
+            Component.onCompleted: if (focused) desk.focusedCell = this
+            Component.onDestruction: if (desk.focusedCell === this) desk.focusedCell = null
             onMaximizeToggled: desk.maximized = desk.maximized === index ? -1 : index
         }
     }

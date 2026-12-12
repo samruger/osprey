@@ -644,6 +644,23 @@ private slots:
         QTest::keyClick(window, Qt::Key_2);
         QTRY_COMPARE(desk().value("charts").toList()[0].toMap().value("interval").toInt(), 5);
 
+        // The window title follows the focused chart.
+        auto titleFor = [&](int i) {
+            const QVariantMap chart = desk().value("charts").toList()[i].toMap();
+            return chart.value("symbol").toString() + " · " + feed.intervalLabel(chart.value("interval").toInt())
+                + " — " + desk().value("name").toString() + " — Osprey";
+        };
+        QTRY_COMPARE(window->title(), titleFor(0));
+        QTest::keyClick(window, Qt::Key_3);
+        QVERIFY(titleFor(0) != titleFor(1));
+        QTest::keyClick(window, Qt::Key_Tab);
+        QTRY_COMPARE(window->title(), titleFor(1));
+        QTest::keyClick(window, Qt::Key_Tab, Qt::ShiftModifier);
+        QTRY_COMPARE(window->title(), titleFor(0));
+        QTest::keyClick(window, Qt::Key_Tab, Qt::ControlModifier);
+        QTRY_VERIFY(window->title().contains(" — " + desk().value("name").toString() + " — "));
+        QTest::keyClick(window, Qt::Key_Tab, Qt::ControlModifier | Qt::ShiftModifier);
+
         // The colors cycle.
         const QString scheme = schemes.current();
         QTest::keyClick(window, Qt::Key_S);
