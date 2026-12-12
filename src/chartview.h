@@ -1,5 +1,6 @@
 #pragma once
 
+#include <limits>
 #include <QColor>
 #include <QFont>
 #include <QPointer>
@@ -28,6 +29,9 @@ class ChartView : public QQuickPaintedItem {
     Q_PROPERTY(int fontSize READ fontSize WRITE setFontSize NOTIFY optionsChanged)
     Q_PROPERTY(bool live READ live WRITE setLive NOTIFY liveChanged)
     Q_PROPERTY(double lastPrice READ lastPrice NOTIFY dataChanged)
+    // The close of the newest finished candle: changes once a candle, not
+    // with every trade, so a window title can show it cheaply.
+    Q_PROPERTY(double closedPrice READ closedPrice NOTIFY closedPriceChanged)
     Q_PROPERTY(double change READ change NOTIFY dataChanged)
     Q_PROPERTY(int decimals READ decimals NOTIFY dataChanged)
     Q_PROPERTY(bool loading READ loading NOTIFY dataChanged)
@@ -64,6 +68,7 @@ public:
     void setLive(bool on);
 
     double lastPrice() const;
+    double closedPrice() const { return m_closedPrice; }
     double change() const;
     int decimals() const;
     bool loading() const { return m_series && m_series->loading; }
@@ -90,6 +95,7 @@ signals:
     void optionsChanged();
     void liveChanged();
     void dataChanged();
+    void closedPriceChanged();
     void countdownChanged();
     void activated();
 
@@ -147,6 +153,7 @@ private:
 
     QPointer<Series> m_series;
     Bars m_testBars;
+    double m_closedPrice = std::numeric_limits<double>::quiet_NaN();
     Bars m_shown; // what is drawn: the candles, or their Heikin Ashi form
     QVector<Computed> m_computed;
     qsizetype m_lastCount = 0;

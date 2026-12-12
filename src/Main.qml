@@ -10,11 +10,13 @@ ApplicationWindow {
     minimumWidth: 720
     minimumHeight: 480
     visible: true
-    // The window title is the focused chart: "BTC/USD · 1h".
+    // The window title is the focused chart and its last closed candle's
+    // price: "BTC/USD · 1h  47,396.9". It changes once a candle at most.
     property Item activeDesk: null
     readonly property Item activeChart: activeDesk ? activeDesk.focusedCell : null
     title: activeChart && activeChart.chart.symbol
            ? activeChart.chart.symbol + " · " + feed.intervalLabel(activeChart.chart.interval)
+             + (isNaN(activeChart.chart.closedPrice) ? "" : "  " + activeChart.chart.formatPrice(activeChart.chart.closedPrice))
            : "Osprey"
 
     readonly property var ui: schemes.ui

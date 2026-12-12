@@ -234,6 +234,11 @@ void ChartView::recompute() {
     rebuildIndicators();
     update();
     emit dataChanged();
+    const double closed = bars.size() >= 2 ? bars[bars.size() - 2].close : NaN;
+    if (!(closed == m_closedPrice || (std::isnan(closed) && std::isnan(m_closedPrice)))) {
+        m_closedPrice = closed;
+        emit closedPriceChanged();
+    }
 }
 
 void ChartView::rebuildIndicators() {
@@ -700,8 +705,6 @@ void ChartView::paint(QPainter *p) {
         p->drawText(QPointF(x, y), text);
         x += QFontMetricsF(f).horizontalAdvance(text);
     };
-    put(m_symbol, s.text, true);
-    put(QStringLiteral("  ·  ") + MarketFeed::label(m_interval) + QStringLiteral("   "), s.dim);
     const double prev = at > 0 ? m_shown[at - 1].close : bar.open;
     const double pct = prev > 0 ? 100 * (bar.close - prev) / prev : 0;
     for (const auto &[label, value] : {std::pair{"O", bar.open}, {"H", bar.high}, {"L", bar.low}, {"C", bar.close}}) {

@@ -8,6 +8,7 @@
 #include <QPainter>
 #include <QJsonArray>
 #include <QQmlApplicationEngine>
+#include <QSignalSpy>
 #include <QQmlContext>
 #include <QQuickItem>
 #include <QQuickStyle>
@@ -390,6 +391,20 @@ private slots:
         QVERIFY(up);
         QVERIFY(down);
         QVERIFY(!std::isnan(chart.lastPrice()));
+
+        // The closed price is the candle before the newest, and a trade in
+        // the open candle doesn't change it.
+        Bars bars = sampleBars();
+        QCOMPARE(chart.closedPrice(), bars[bars.size() - 2].close);
+        QSignalSpy closedSpy(&chart, &ChartView::closedPriceChanged);
+        bars.last().close += 1;
+        chart.setBarsForTest(bars);
+        QCOMPARE(closedSpy.count(), 0);
+        bars.append(Bar{bars.last().time + 60, 1, 1, 1, 1, 0});
+        chart.setBarsForTest(bars);
+        QCOMPARE(closedSpy.count(), 1);
+        QCOMPARE(chart.closedPrice(), bars[bars.size() - 2].close);
+
         for (const char *type : {"hollow", "heikin", "bars", "line", "area"}) {
             chart.setChartType(type);
             QPainter again(&image);
