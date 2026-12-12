@@ -392,19 +392,6 @@ private slots:
         QVERIFY(down);
         QVERIFY(!std::isnan(chart.lastPrice()));
 
-        // The closed price is the candle before the newest, and a trade in
-        // the open candle doesn't change it.
-        Bars bars = sampleBars();
-        QCOMPARE(chart.closedPrice(), bars[bars.size() - 2].close);
-        QSignalSpy closedSpy(&chart, &ChartView::closedPriceChanged);
-        bars.last().close += 1;
-        chart.setBarsForTest(bars);
-        QCOMPARE(closedSpy.count(), 0);
-        bars.append(Bar{bars.last().time + 60, 1, 1, 1, 1, 0});
-        chart.setBarsForTest(bars);
-        QCOMPARE(closedSpy.count(), 1);
-        QCOMPARE(chart.closedPrice(), bars[bars.size() - 2].close);
-
         for (const char *type : {"hollow", "heikin", "bars", "line", "area"}) {
             chart.setChartType(type);
             QPainter again(&image);
@@ -662,7 +649,7 @@ private slots:
         // The window title follows the focused chart.
         auto titleFor = [&](int i) {
             const QVariantMap chart = desk().value("charts").toList()[i].toMap();
-            return chart.value("symbol").toString() + " · " + feed.intervalLabel(chart.value("interval").toInt());
+            return "Osprey — " + chart.value("symbol").toString() + " · " + feed.intervalLabel(chart.value("interval").toInt());
         };
         QTRY_COMPARE(window->title(), titleFor(0));
         QTest::keyClick(window, Qt::Key_3);
@@ -688,7 +675,24 @@ private slots:
             return false;
         };
         QTRY_VERIFY(headerShows("LTC/ETH  ▾"));
-        QTRY_VERIFY(window->title().startsWith("LTC/ETH · "));
+        QTRY_VERIFY(window->title().startsWith("Osprey — LTC/ETH · "));
+
+        // The first data puts the price and change in the title; a trade
+        // after that waits for the next minute's tick.
+        auto *chart = cell->property("chart").value<ChartView *>();
+        QVERIFY(chart);
+        Bars bars = sampleBars();
+        chart->setBarsForTest(bars);
+        const QString priced = window->title();
+        QVERIFY2(priced.contains("  " + chart->formatPrice(bars.last().close) + "  "), qPrintable(priced));
+        QVERIFY(priced.endsWith("%"));
+        bars.last().close *= 1.5;
+        chart->setBarsForTest(bars);
+        QCOMPARE(window->title(), priced);
+        // The tick comes by itself (shortened here from a minute).
+        window->setProperty("titleEvery", 200);
+        QMetaObject::invokeMethod(window->findChild<QObject *>("titleTimer"), "restart");
+        QTRY_VERIFY_WITH_TIMEOUT(window->title().contains("  " + chart->formatPrice(bars.last().close) + "  "), 2000);
 
         // The colors cycle.
         const QString scheme = schemes.current();

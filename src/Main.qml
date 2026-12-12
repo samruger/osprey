@@ -10,14 +10,48 @@ ApplicationWindow {
     minimumWidth: 720
     minimumHeight: 480
     visible: true
-    // The window title is the focused chart and its last closed candle's
-    // price: "BTC/USD · 1h  47,396.9". It changes once a candle at most.
+    // The window title is the app, the focused chart, its price and its
+    // change: "Osprey — BTC/USD · 1h  47,396.9  −1.2%". The price and change are copied from
+    // the chart once a minute, on the minute (and at once when the chart
+    // changes or its first data arrives), so the title isn't redrawn on
+    // every trade.
     property Item activeDesk: null
     readonly property Item activeChart: activeDesk ? activeDesk.focusedCell : null
-    title: activeChart && activeChart.chart.symbol
-           ? activeChart.chart.symbol + " · " + feed.intervalLabel(activeChart.chart.interval)
-             + (isNaN(activeChart.chart.closedPrice) ? "" : "  " + activeChart.chart.formatPrice(activeChart.chart.closedPrice))
-           : "Osprey"
+    property real titlePrice: NaN
+    property real titleChange: NaN
+    function sampleTitle() {
+        const c = activeChart ? activeChart.chart : null
+        titlePrice = c ? c.lastPrice : NaN
+        titleChange = c ? c.change : NaN
+    }
+    onActiveChartChanged: sampleTitle()
+    Connections {
+        target: win.activeChart ? win.activeChart.chart : null
+        function onSymbolChanged() { win.sampleTitle() }
+        function onIntervalChanged() { win.sampleTitle() }
+        function onDataChanged() { if (isNaN(win.titlePrice)) win.sampleTitle() }
+    }
+    property int titleEvery: 60000
+    Timer {
+        id: titleTimer
+        objectName: "titleTimer"
+        running: true
+        interval: win.titleEvery - Date.now() % win.titleEvery
+        onTriggered: {
+            win.sampleTitle()
+            interval = win.titleEvery - Date.now() % win.titleEvery
+            restart()
+        }
+    }
+    title: {
+        const c = activeChart ? activeChart.chart : null
+        if (!c || !c.symbol) return "Osprey"
+        let text = "Osprey — " + c.symbol + " · " + feed.intervalLabel(c.interval)
+        if (!isNaN(titlePrice)) text += "  " + c.formatPrice(titlePrice)
+        if (!isNaN(titleChange))
+            text += "  " + (titleChange >= 0 ? "+" : "−") + Math.abs(titleChange).toLocaleString(Qt.locale(), 'f', 1) + "%"
+        return text
+    }
 
     readonly property var ui: schemes.ui
     color: ui.bg
@@ -303,28 +337,20 @@ ApplicationWindow {
         LayoutMirroring.enabled: win.rightToLeft
         LayoutMirroring.childrenInherit: true
 
-        // The top bar: desks as tabs, then the layout, the colors and the feed.
+        // The top bar: desks as tabs, then the layout, the colors, and the
+        // feed's state only when it isn't live.
         Rectangle {
             id: topBar
             anchors.left: parent.left
             anchors.right: parent.right
-            height: 36
+            height: 28
             color: win.ui.panel
 
             RowLayout {
                 anchors.fill: parent
-                anchors.leftMargin: 10
+                anchors.leftMargin: 0
                 anchors.rightMargin: 8
                 spacing: 2
-
-                Text {
-                    text: "OSPREY"
-                    color: win.ui.accent
-                    font.pixelSize: 12
-                    font.bold: true
-                    font.letterSpacing: 2.5
-                    Layout.rightMargin: 12
-                }
 
                 Flickable {
                     id: tabStrip
@@ -348,7 +374,7 @@ ApplicationWindow {
                                 readonly property bool isCurrent: win.current === index
                                 readonly property var desk: win.desks[index]
 
-                                width: tabLabel.implicitWidth + 44
+                                width: tabLabel.implicitWidth + 38
                                 height: tabRow.height
                                 color: isCurrent ? win.ui.bg : tabMouse.containsMouse ? win.fade(win.ui.text, 0.05) : "transparent"
 
@@ -362,7 +388,7 @@ ApplicationWindow {
                                 Text {
                                     id: tabLabel
                                     anchors.verticalCenter: parent.verticalCenter
-                                    x: 14
+                                    x: 12
                                     text: tab.desk ? tab.desk.name : ""
                                     color: tab.isCurrent ? win.ui.text : win.ui.dim
                                     font.pixelSize: 12
@@ -399,7 +425,7 @@ ApplicationWindow {
                                     anchors.right: parent.right
                                     anchors.verticalCenter: parent.verticalCenter
                                     width: 1
-                                    height: 16
+                                    height: 14
                                     color: win.ui.border
                                     visible: !tab.isCurrent
                                 }
@@ -454,20 +480,20 @@ ApplicationWindow {
                     }
                 }
 
-                Rectangle { Layout.preferredWidth: 1; Layout.preferredHeight: 16; color: win.ui.border; Layout.leftMargin: 6; Layout.rightMargin: 6 }
-
                 Row {
+                    visible: feed.state !== "live"
                     spacing: 6
+                    Layout.leftMargin: 8
                     Rectangle {
                         anchors.verticalCenter: parent.verticalCenter
                         width: 8
                         height: 8
                         radius: 4
-                        color: feed.state === "live" ? win.ui.up : feed.state === "connecting" ? win.ui.accent : win.ui.dim
+                        color: feed.state === "connecting" ? win.ui.accent : win.ui.dim
                     }
                     Text {
                         anchors.verticalCenter: parent.verticalCenter
-                        text: feed.state === "live" ? qsTr("Live") : feed.state === "connecting" ? qsTr("Connecting") : qsTr("Offline")
+                        text: feed.state === "connecting" ? qsTr("Connecting") : qsTr("Offline")
                         color: win.ui.dim
                         font.pixelSize: 12
                     }

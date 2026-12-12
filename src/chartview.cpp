@@ -234,11 +234,6 @@ void ChartView::recompute() {
     rebuildIndicators();
     update();
     emit dataChanged();
-    const double closed = bars.size() >= 2 ? bars[bars.size() - 2].close : NaN;
-    if (!(closed == m_closedPrice || (std::isnan(closed) && std::isnan(m_closedPrice)))) {
-        m_closedPrice = closed;
-        emit closedPriceChanged();
-    }
 }
 
 void ChartView::rebuildIndicators() {
