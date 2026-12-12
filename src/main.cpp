@@ -59,10 +59,13 @@ int main(int argc, char *argv[]) {
     app.setApplicationName("osprey");
     app.setApplicationVersion("0.1.0");
 
-    // Matches the window to osprey.desktop, so the compositor (Wayland app_id)
-    // and the launcher pick up the installed icon. The compiled-in copy covers
-    // a run from build/, and needs qt6-svg's icon engine.
-    app.setDesktopFileName("osprey");
+    // The window's Wayland app_id. It is deliberately not "osprey": Omarchy's
+    // title bars show a launcher's Name in place of the window title for any
+    // window a .desktop entry claims, and the title here names the focused
+    // chart. An icon of this name is installed so bars still find the icon.
+    // The compiled-in copy covers a run from build/, and needs qt6-svg's
+    // icon engine.
+    app.setDesktopFileName("osprey-charts");
     app.setWindowIcon(QIcon::fromTheme("osprey", QIcon(":/osprey.svg")));
 
     QQuickStyle::setStyle("Material");

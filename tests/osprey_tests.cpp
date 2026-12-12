@@ -647,8 +647,7 @@ private slots:
         // The window title follows the focused chart.
         auto titleFor = [&](int i) {
             const QVariantMap chart = desk().value("charts").toList()[i].toMap();
-            return chart.value("symbol").toString() + " · " + feed.intervalLabel(chart.value("interval").toInt())
-                + " — " + desk().value("name").toString() + " — Osprey";
+            return chart.value("symbol").toString() + " · " + feed.intervalLabel(chart.value("interval").toInt());
         };
         QTRY_COMPARE(window->title(), titleFor(0));
         QTest::keyClick(window, Qt::Key_3);
@@ -658,7 +657,7 @@ private slots:
         QTest::keyClick(window, Qt::Key_Tab, Qt::ShiftModifier);
         QTRY_COMPARE(window->title(), titleFor(0));
         QTest::keyClick(window, Qt::Key_Tab, Qt::ControlModifier);
-        QTRY_VERIFY(window->title().contains(" — " + desk().value("name").toString() + " — "));
+        QTRY_COMPARE(window->title(), titleFor(0));
         QTest::keyClick(window, Qt::Key_Tab, Qt::ControlModifier | Qt::ShiftModifier);
 
         // A new market shows in the chart's header and in the title.
