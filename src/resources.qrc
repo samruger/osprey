@@ -2,6 +2,8 @@
     <qresource prefix="/">
         <file alias="Main.qml">Main.qml</file>
         <file alias="ChartCell.qml">ChartCell.qml</file>
+        <file alias="ClaudeCell.qml">ClaudeCell.qml</file>
+        <file alias="ClaudeMark.qml">ClaudeMark.qml</file>
         <file alias="DeskView.qml">DeskView.qml</file>
         <file alias="HeaderButton.qml">HeaderButton.qml</file>
         <file alias="IndicatorDialog.qml">IndicatorDialog.qml</file>

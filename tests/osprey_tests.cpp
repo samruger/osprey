@@ -17,6 +17,7 @@
 #include <QTemporaryDir>
 #include <QtTest>
 
+#include "assistant.h"
 #include "backend.h"
 #include "chartview.h"
 #include "drawings.h"
@@ -400,6 +401,106 @@ private slots:
         }
     }
 
+    void chartDescribesItselfForClaude() {
+        QTemporaryDir dir;
+        Theme theme(dir.path());
+        Schemes schemes(&theme);
+        Drawings drawings(dir.filePath("drawings.json"));
+        ChartView chart;
+        chart.setLive(false);
+        chart.setSize(QSizeF(800, 500));
+        chart.setInterval(15);
+        chart.setIndicators({QVariantMap{{"id", "rsi"}, {"params", QVariantList{14}}}, QVariantMap{{"id", "macd"}}});
+        const Bars bars = sampleBars();
+        chart.setBarsForTest(bars);
+        chart.setSymbol("TST/USD");
+        Drawing line;
+        line.type = "hline";
+        line.p1 = 123.5;
+        drawings.add("TST/USD", line);
+        QImage image(800, 500, QImage::Format_ARGB32);
+        QPainter painter(&image);
+        chart.paint(&painter);
+        painter.end();
+
+        const QString text = chart.describe(10, true);
+        QVERIFY2(text.startsWith("<chart market=\"TST/USD\" timeframe=\"15m\""), qPrintable(text));
+        QVERIFY(text.contains("selected=\"yes\""));
+        QVERIFY(text.contains("RSI 14 ("));
+        QVERIFY(text.contains("guide lines at 70, 50, 30"));
+        QVERIFY(text.contains("horizontal line at"));
+        // A header, then the newest ten candles, the last one the newest bar,
+        // each with a value per indicator output.
+        const QStringList rows = text.section("oldest first):\n", 1).section("</chart>", 0, 0).trimmed().split('\n');
+        QCOMPARE(rows.size(), 11);
+        QVERIFY2(rows[0].startsWith("time,open,high,low,close,volume,RSI 14,MACD"), qPrintable(rows[0]));
+        const int columns = rows[0].split(',').size();
+        QCOMPARE(columns, 6 + 1 + 3);
+        for (int i = 1; i < rows.size(); ++i)
+            QCOMPARE(rows[i].split(',').size(), columns);
+        QVERIFY(rows.last().contains(QString::number(bars.last().close, 'f', chart.decimals())));
+        const double rsi = rows.last().split(',')[6].toDouble();
+        QVERIFY(rsi > 0 && rsi < 100);
+        QVERIFY(chart.describe(40, false).contains("selected=\"no\""));
+    }
+
+    void claudeConversationStreamsAndReplays() {
+        // A stand-in for `claude -p`: it answers each JSON line with a streamed
+        // "Answer N" and a result, and logs what it was sent.
+        QTemporaryDir dir;
+        const QString fake = dir.filePath("claude");
+        QVERIFY(write(fake, QByteArray(
+            "#!/bin/bash\n"
+            "n=0\n"
+            "while IFS= read -r line; do\n"
+            "  n=$((n+1))\n"
+            "  printf '%s\\n' \"$line\" >> \"$(dirname \"$0\")/sent\"\n"
+            "  echo '{\"type\":\"stream_event\",\"event\":{\"type\":\"content_block_delta\",\"delta\":{\"type\":\"text_delta\",\"text\":\"Answer \"}}}'\n"
+            "  echo '{\"type\":\"stream_event\",\"event\":{\"type\":\"content_block_delta\",\"delta\":{\"type\":\"text_delta\",\"text\":\"'$n'\"}}}'\n"
+            "  echo '{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"Answer '$n'\"}'\n"
+            "done\n")));
+        QFile::setPermissions(fake, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
+        Assistant claude;
+        claude.setProgram(fake);
+        claude.setWorkDir(dir.filePath("work"));
+        QSignalSpy done(&claude, &Assistant::finished);
+        QString streamed;
+        connect(&claude, &Assistant::delta, this, [&](const QString &t) { streamed += t; });
+
+        claude.ask("What is RSI?", "<chart market=\"TST/USD\">rows</chart>");
+        QVERIFY(claude.busy());
+        QTRY_COMPARE(done.size(), 1);
+        QCOMPARE(streamed, QString("Answer 1"));
+        QVERIFY(!claude.busy());
+        QFile sentFile(dir.filePath("sent"));
+        QVERIFY(sentFile.open(QIODevice::ReadOnly));
+        const QString sent = QString::fromUtf8(sentFile.readAll());
+        QVERIFY2(sent.contains("<charts>\\n<chart market=\\\"TST/USD\\\">rows</chart>\\n</charts>\\n\\nWhat is RSI?"),
+                 qPrintable(sent));
+
+        // After the process stops (idle), the next question replays the first.
+        claude.setIdleLimit(10);
+        claude.ask("And now?", "");
+        QTRY_COMPARE(done.size(), 2);
+        QTRY_VERIFY(!claude.running());
+        claude.ask("Third?", "");
+        QTRY_COMPARE(done.size(), 3);
+        QFile f(dir.filePath("sent"));
+        QVERIFY(f.open(QIODevice::ReadOnly));
+        const QString last = QString::fromUtf8(f.readAll()).trimmed().section('\n', -1);
+        QVERIFY2(last.contains("**Me:** What is RSI?") && last.contains("**You:** Answer 2"), qPrintable(last));
+        QCOMPARE(claude.turns().size(), 3);
+
+        // A missing program says so instead of hanging.
+        Assistant none;
+        none.setProgram(dir.filePath("nothing-here"));
+        QSignalSpy failed(&none, &Assistant::failed);
+        none.ask("Hello?", "");
+        QTRY_COMPARE(failed.size(), 1);
+        QVERIFY(!none.busy());
+        QVERIFY(none.turns().isEmpty());
+    }
+
     void drawingsAreDrawnMovedAndRemoved() {
         QTemporaryDir dir;
         const QString path = dir.filePath("drawings.json");
@@ -697,6 +798,9 @@ private slots:
         Schemes schemes(&theme);
         MarketFeed feed(nullptr, false);
         qmlRegisterType<ChartView>("Osprey", 1, 0, "ChartView");
+        // Made before the engine, so it outlives the window that uses it.
+        Assistant claude;
+        claude.setProgram(dir.filePath("no-claude"));
 
         QQmlApplicationEngine engine;
         QStringList warnings;
@@ -709,6 +813,7 @@ private slots:
         engine.rootContext()->setContextProperty("backend", &backend);
         engine.rootContext()->setContextProperty("schemes", &schemes);
         engine.rootContext()->setContextProperty("feed", &feed);
+        engine.rootContext()->setContextProperty("claude", &claude);
         engine.load(QUrl("qrc:/Main.qml"));
         QVERIFY(!engine.rootObjects().isEmpty());
         auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
@@ -811,6 +916,31 @@ private slots:
             auto *picker = window->findChild<QObject *>("picker");
             QTRY_VERIFY(picker && !picker->property("visible").toBool());
         }
+        // A opens Claude's window beside the charts with the question box
+        // ready; typed letters go to it, not to the shortcuts, and the chart
+        // that was selected stays selected.
+        const int focusBefore = window->property("activeDesk").value<QObject *>()->property("focusIndex").toInt();
+        const QString layoutBefore = desk().value("layout").toString();
+        QTest::keyClick(window, Qt::Key_A);
+        QTRY_VERIFY(window->property("claudeOpen").toBool());
+        QTRY_VERIFY(window->activeFocusItem() && window->activeFocusItem()->objectName() == "claudeInput");
+        auto *claudeCell = item(window->contentItem(), "claudeCell");  // made on the desk on screen only
+        QVERIFY(claudeCell && claudeCell->isVisible());
+        QVERIFY(claudeCell->width() >= 300);
+        for (char c : QByteArray("ml"))
+            QTest::keyClick(window, c);
+        QCOMPARE(window->activeFocusItem()->property("text").toString(), QString("ml"));
+        QCOMPARE(desk().value("layout").toString(), layoutBefore);
+        QCOMPARE(window->property("activeDesk").value<QObject *>()->property("focusIndex").toInt(), focusBefore);
+        // Asking with no Claude Code installed says so in the window.
+        QTest::keyClick(window, Qt::Key_Return);
+        QTRY_VERIFY(!window->property("claudeError").toString().isEmpty());
+        QTest::keyClick(window, Qt::Key_Escape);
+        QTRY_VERIFY(!window->property("claudeTyping").toBool());
+        // The charts get the keys back; the button closes Claude again.
+        QMetaObject::invokeMethod(window, "setClaudeOpen", Q_ARG(QVariant, false));
+        QTRY_VERIFY(!claudeCell->isVisible());
+
         auto *help = window->findChild<QObject *>("help");
         QTest::keyClick(window, '?');
         QTRY_VERIFY(help->property("opened").toBool());

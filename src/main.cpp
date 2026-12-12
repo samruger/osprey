@@ -14,6 +14,7 @@
 #include <QtQml>
 #include <cstdio>
 
+#include "assistant.h"
 #include "backend.h"
 #include "chartview.h"
 #include "feed.h"
@@ -80,6 +81,7 @@ int main(int argc, char *argv[]) {
     Drawings drawings(Drawings::defaultPath());
     Schemes schemes(&theme);
     MarketFeed feed;
+    Assistant claude;
     if (const QString saved = backend.settings().value("scheme").toString(); !saved.isEmpty())
         schemes.setCurrent(saved);
     qmlRegisterType<ChartView>("Osprey", 1, 0, "ChartView");
@@ -91,6 +93,7 @@ int main(int argc, char *argv[]) {
     engine.rootContext()->setContextProperty("backend", &backend);
     engine.rootContext()->setContextProperty("schemes", &schemes);
     engine.rootContext()->setContextProperty("feed", &feed);
+    engine.rootContext()->setContextProperty("claude", &claude);
     engine.load(QUrl("qrc:/Main.qml"));
     if (engine.rootObjects().isEmpty())
         return 1;

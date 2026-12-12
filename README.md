@@ -12,6 +12,7 @@ A desk of live market charts, the way an exchange's pro view lays them out, as a
 - **Six chart types:** candles, hollow candles, Heikin Ashi, OHLC bars, line and area.
 - **29 color schemes.** "Omarchy" follows the desktop theme live.
 - **Drawing tools:** trend line, ray, horizontal line, vertical line, rectangle and Fibonacci retracement. Each drawing is pinned to a time and price and belongs to the market, so it shows on every chart of that market at any timeframe.
+- **Ask Claude about the charts.** The ✻ button in the top bar (or `A`) opens a Claude window on the desk next to the charts. Each question goes with the desk's charts as numbers, and the selected chart stays selected, so "this chart" means that one.
 - The window title names the focused chart with its price and change, refreshed once a minute.
 - Log scale, volume, grid, a countdown to the candle's close, the day's change, and a crosshair whose legends show every value under the pointer.
 
@@ -50,6 +51,7 @@ Keys act on the focused chart, the one with the outline. Click a chart to focus 
 | `D` | Drawing tools |
 | `Delete` | Remove the selected drawing |
 | `Esc` | Stop drawing, or unselect a drawing |
+| `A` | Ask Claude about the charts (`Esc` gives the keys back to the charts) |
 | `Ctrl+T` / `Ctrl+W` | New desk / close desk |
 | `F2` | Rename desk (or double-click its tab) |
 | `Ctrl+1` – `9`, `Ctrl+Tab` | Go to a desk |
@@ -66,11 +68,15 @@ Keys act on the focused chart, the one with the outline. Click a chart to focus 
 
 **Drawing:** pick a tool from ✎ in the chart's header (or `D`). Lines and boxes take two clicks or one drag; horizontal and vertical lines take one click. Click a drawing to select it, drag its body to move it or an end to reshape it, and press `Delete` or right-click it to remove it.
 
+**Claude:** ✻ in the top bar, or `A`, opens Claude's window at the right of the desk; the charts share the rest. Clicking or typing in it doesn't change the selected chart, and the header shows which chart that is. `Enter` asks, `Shift+Enter` starts a new line, and `Esc` stops an answer or hands the keys back to the charts. ⤢ fills the desk with the conversation, and New starts over.
+
 ## Data and files
 
 Market data comes from Kraken's public API: `api.kraken.com` for the market list and history, and `ws.kraken.com/v2` for live candles. No account or key is involved.
 
 The desks and settings are saved in `~/.config/osprey/desks.json` as you change them, and drawings in `~/.config/osprey/drawings.json`.
+
+Claude runs through Claude Code (`claude -p`) with your own sign-in. No API key is needed. With each question osprey sends the charts on the desk as text: market, timeframe, indicators and their settings, your drawings, and the candles on screen as CSV with each indicator's values. The selected chart gets up to 150 candles and each other chart 20. Claude Code runs with no tools, no MCP servers and none of your Claude Code settings, so it sees only what osprey sends. Nothing of the conversation is written to disk, and the process stops after five idle minutes.
 
 `osprey probe BTC/USD 1` checks the feed without a window. It loads a market's history, waits for live candles and prints them.
 

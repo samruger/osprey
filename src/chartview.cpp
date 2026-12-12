@@ -326,6 +326,102 @@ QString ChartView::formatValue(double v) const {
     return locale.toString(v, 'g', 3);
 }
 
+QString ChartView::describe(int maxBars, bool selected) const {
+    const Bars &raw = m_series ? m_series->bars : m_testBars;
+    auto attr = [](QString s) { return s.replace('&', "&amp;").replace('"', "&quot;").replace('<', "&lt;"); };
+    QString out = QString("<chart market=\"%1\" timeframe=\"%2\" type=\"%3\" scale=\"%4\" selected=\"%5\">\n")
+                      .arg(attr(m_symbol), MarketFeed::label(m_interval), m_chartType, m_log ? "log" : "linear",
+                           selected ? "yes" : "no");
+    const int n = m_shown.size();
+    if (n == 0 || raw.isEmpty()) {
+        out += (m_series && !m_series->error.isEmpty() ? "No data: " + m_series->error : QString("No data yet.")) + '\n';
+        return out + "</chart>\n";
+    }
+    const int dp = decimals();
+    auto price = [dp](double v) { return valid(v) ? QString::number(v, 'f', dp) : QString(); };
+    auto value = [](double v) { return valid(v) ? QString::number(v, 'g', 6) : QString(); };
+    auto when = [](qint64 t) { return QDateTime::fromSecsSinceEpoch(t).toString("yyyy-MM-dd HH:mm"); };
+
+    // The candles on screen, as paint() works them out; before the first
+    // paint, the newest ones.
+    const double right = rightIndex();
+    const double perBar = m_barSpace > 0 ? m_barSpace : 8;
+    const double left = right - (m_plotWidth > 10 ? m_plotWidth : 800) / perBar;
+    int to = std::clamp(int(std::floor(right)), 0, n - 1);
+    int from = std::clamp(int(std::ceil(left)), 0, to);
+    if (to - from + 1 > maxBars)
+        from = to - std::max(1, maxBars) + 1;
+
+    const double chg = change();
+    out += QString("Last price %1").arg(price(raw.last().close));
+    if (valid(chg))
+        out += QString(", %1%2% over %3").arg(chg >= 0 ? "+" : "").arg(QString::number(chg, 'f', 2))
+                   .arg(m_interval < 1440 ? "the last 24 hours" : "the newest candle");
+    out += QString(". %1 candles loaded, from %2.\n").arg(raw.size()).arg(when(raw.first().time));
+    if (m_chartType == "heikin")
+        out += "The chart draws Heikin Ashi candles; the CSV has the real candles.\n";
+
+    // One column per output of each indicator shown.
+    QStringList header{"time", "open", "high", "low", "close", "volume"};
+    struct Column { const Line *line; int shift; };
+    QVector<Column> columns;
+    QStringList listed, hiddenNames;
+    for (const Computed &c : m_computed) {
+        QStringList params;
+        for (double p : c.params)
+            params << QString::number(p, 'g', 6);
+        const QString name = c.def->shortName + (params.isEmpty() ? QString() : ' ' + params.join(' '));
+        if (c.hidden) {
+            hiddenNames << name;
+            continue;
+        }
+        QString line = name + " (" + c.def->name + (c.def->overlay ? ", on the price" : ", own pane");
+        QStringList levels;
+        for (double l : c.def->levels)
+            levels << QString::number(l, 'g', 6);
+        if (!levels.isEmpty())
+            line += ", guide lines at " + levels.join(", ");
+        listed << line + ")";
+        for (qsizetype k = 0; k < c.def->outputs.size() && k < c.result.lines.size(); ++k) {
+            header << (c.def->outputs.size() > 1 ? name + ' ' + c.def->outputs[k].name : name);
+            columns.push_back({&c.result.lines[k], k < c.result.shifts.size() ? c.result.shifts[k] : 0});
+        }
+    }
+    out += "Indicators: " + (listed.isEmpty() ? QString("none") : listed.join("; ")) + ".\n";
+    if (!hiddenNames.isEmpty())
+        out += "Hidden indicators (not computed): " + hiddenNames.join(", ") + ".\n";
+
+    const QVector<Drawing> drawings = Drawings::instance() ? Drawings::instance()->on(m_symbol) : QVector<Drawing>();
+    if (!drawings.isEmpty()) {
+        QStringList ds;
+        for (const Drawing &d : drawings) {
+            if (d.type == "hline")
+                ds << "horizontal line at " + price(d.p1);
+            else if (d.type == "vline")
+                ds << "vertical line at " + when(qint64(d.t1));
+            else
+                ds << QString("%1 from %2 @ %3 to %4 @ %5")
+                          .arg(d.type == "trend" ? "trend line" : d.type == "rect" ? "rectangle"
+                               : d.type == "fib" ? "Fibonacci retracement" : d.type)
+                          .arg(when(qint64(d.t1)), price(d.p1), when(qint64(d.t2)), price(d.p2));
+        }
+        out += "Drawn by the person: " + ds.join("; ") + ".\n";
+    }
+
+    out += QString("Candles on screen (%1, oldest first):\n").arg(to - from + 1);
+    out += header.join(',') + '\n';
+    for (int i = from; i <= to && i < raw.size(); ++i) {
+        const Bar &b = raw[i];
+        QStringList row{when(b.time), price(b.open), price(b.high), price(b.low), price(b.close), value(b.volume)};
+        for (const Column &col : columns) {
+            const int j = i - col.shift;  // a line drawn ahead shows at i what it computed at i - shift
+            row << (j >= 0 && j < col.line->size() ? value((*col.line)[j]) : QString());
+        }
+        out += row.join(',') + '\n';
+    }
+    return out + "</chart>\n";
+}
+
 QString ChartView::formatTime(qint64 t, bool full) const {
     const QDateTime d = QDateTime::fromSecsSinceEpoch(t);
     if (full)

@@ -81,6 +81,10 @@ public:
     Q_INVOKABLE void zoom(double factor);
     Q_INVOKABLE void pan(double bars);
     Q_INVOKABLE QString formatPrice(double value) const;
+    // The chart as text for Claude: market, timeframe, indicators, drawings,
+    // and up to `maxBars` of the candles on screen (the newest ones) as CSV
+    // with each indicator's value at each candle.
+    Q_INVOKABLE QString describe(int maxBars, bool selected) const;
     QString tool() const { return m_tool; }
     void setTool(const QString &tool);
     bool hasSelection() const { return m_selected > 0; }

@@ -123,19 +123,22 @@ ApplicationWindow {
     property int fontSize: 11
     property bool showGrid: true
     property bool showCountdown: true
+    // Claude's window on the desk, and whether its question box has the keys.
+    property bool claudeOpen: false
+    property bool claudeTyping: false
     property int nextUid: 1
     property string savedDesks: ""
     property var undoStack: []
     property var redoStack: []
     readonly property int cellCount: desks.length && desks[current] ? (layouts[desks[current].layout] || [1]).length : 1
     readonly property bool keysFree: !(picker.opened || indicators.opened || renamePopup.opened
-                                       || layoutPopup.opened || schemePopup.opened)
+                                       || layoutPopup.opened || schemePopup.opened || claudeTyping)
 
     function fade(c, a) { return Qt.rgba(c.r, c.g, c.b, a) }
 
     function settings() {
         return { scheme: schemes.current, fontSize: fontSize, current: current,
-                 grid: showGrid, countdown: showCountdown }
+                 grid: showGrid, countdown: showCountdown, claude: claudeOpen }
     }
 
     // Saves the desks, and remembers how they were for undo.
@@ -248,6 +251,60 @@ ApplicationWindow {
     }
     function toggleGrid() { showGrid = !showGrid; saveSettings() }
     function toggleCountdown() { showCountdown = !showCountdown; saveSettings() }
+    function setClaudeOpen(on) {
+        claudeOpen = on
+        if (!on) claudeTyping = false
+        saveSettings()
+    }
+
+    // The conversation with Claude, shared by every desk: one entry per
+    // question, its answer filled in as it streams.
+    ListModel { id: claudeTurns; objectName: "claudeTurns" }
+    property string claudeError: ""
+
+    // The charts on the current desk as numbers, the selected one first and
+    // in full, the others shorter.
+    function claudeCharts() {
+        const d = deskItem()
+        if (!d) return ""
+        let parts = []
+        const sel = d.cellAt(d.focusIndex)
+        if (sel) parts.push(sel.chart.describe(150, true))
+        for (let i = 0; i < d.cells.length; ++i) {
+            const c = d.cellAt(i)
+            if (c && i !== d.focusIndex) parts.push(c.chart.describe(20, false))
+        }
+        return parts.join("\n")
+    }
+    function askClaude(question) {
+        question = question.trim()
+        if (!question.length || claude.busy) return
+        claudeError = ""
+        claudeTurns.append({ question: question, answer: "" })
+        claude.ask(question, claudeCharts())
+    }
+    function stopClaude() {
+        if (!claude.busy) return
+        claude.cancel()
+        if (claudeTurns.count) claudeTurns.remove(claudeTurns.count - 1)
+    }
+    function newClaudeChat() {
+        claude.reset()
+        claudeTurns.clear()
+        claudeError = ""
+    }
+    Connections {
+        target: claude
+        function onDelta(text) {
+            const last = claudeTurns.count - 1
+            if (last >= 0) claudeTurns.setProperty(last, "answer", claudeTurns.get(last).answer + text)
+        }
+        function onFailed(why) {
+            const last = claudeTurns.count - 1
+            if (last >= 0 && !claudeTurns.get(last).answer.length) claudeTurns.remove(last)
+            claudeError = why
+        }
+    }
     function setFontSize(size) { fontSize = Math.max(8, Math.min(18, size)); saveSettings() }
 
     function pickMarket(cell) {
@@ -285,6 +342,7 @@ ApplicationWindow {
         if (s.fontSize) fontSize = s.fontSize
         if (s.grid !== undefined) showGrid = s.grid
         if (s.countdown !== undefined) showCountdown = s.countdown
+        if (s.claude !== undefined) claudeOpen = s.claude
         const json = JSON.stringify(backend.desks)
         current = s.current || 0
         restore(json)
@@ -347,6 +405,8 @@ ApplicationWindow {
             if (d) d.maximized = -1
         }
     }
+    Shortcut { sequence: "A"; enabled: win.keysFree; onActivated: { win.setClaudeOpen(true); win.claudeFocusRequested() } }
+    signal claudeFocusRequested()
     Shortcut { sequence: "D"; enabled: win.keysFree; onActivated: win.withChart(c => c.openDrawMenu()) }
     Shortcut { sequences: ["Delete", "Backspace"]; enabled: win.keysFree; onActivated: win.withChart(c => c.chart.deleteSelected()) }
     Shortcut { sequence: "R"; enabled: win.keysFree; onActivated: win.withChart(c => c.chart.resetView()) }
@@ -522,11 +582,23 @@ ApplicationWindow {
                     }
                 }
 
+                // Claude's window on the desk, to ask about the charts.
+                HeaderButton {
+                    objectName: "claudeButton"
+                    tip: win.claudeOpen ? qsTr("Close Claude (A to ask)") : qsTr("Ask Claude about the charts (A)")
+                    active: win.claudeOpen
+                    implicitWidth: 26
+                    implicitHeight: 20
+                    Layout.leftMargin: 6
+                    onClicked: win.setClaudeOpen(!win.claudeOpen)
+                    ClaudeMark { size: 13 }
+                }
+
                 HeaderButton {
                     text: "?"
                     implicitHeight: 20
                     tip: qsTr("Shortcuts (?)")
-                    Layout.leftMargin: 6
+                    Layout.leftMargin: 2
                     onClicked: help.open()
                 }
             }
@@ -801,7 +873,8 @@ ApplicationWindow {
                             { keys: "V", action: qsTr("Volume") },
                             { keys: "D", action: qsTr("Drawing tools") },
                             { keys: "Delete", action: qsTr("Remove the selected drawing") },
-                            { keys: "Esc", action: qsTr("Stop drawing, or unselect") }
+                            { keys: "Esc", action: qsTr("Stop drawing, or unselect") },
+                            { keys: "A", action: qsTr("Ask Claude about the charts") }
                         ],
                         [
                             { keys: "Ctrl+T", action: qsTr("New desk") },
