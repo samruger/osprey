@@ -82,3 +82,9 @@ cmake --install ~/.cache/osprey/build --prefix ~/.local         # put it in the 
 ```
 
 Needs Qt 6 (base, declarative, websockets, svg, wayland) and CMake. The build goes to `~/.cache` because the source lives on a FAT card that can't hold program files. `scripts/i18n-english.py` rewrites `src/i18n/en.json` from the source's strings.
+
+## License
+
+Copyright (C) 2026 d
+
+Osprey is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later version. It is distributed in the hope that it will be useful, but without any warranty; see [LICENSE](LICENSE) for the full terms.
