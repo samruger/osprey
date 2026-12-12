@@ -93,6 +93,23 @@ ApplicationWindow {
         { id: "area", name: qsTr("Area"), short: qsTr("Area") }
     ]
 
+    // Drawing tools: two clicks (or a drag) for the two-point ones, one
+    // click for the straight lines.
+    readonly property var drawTools: [
+        { id: "trend", name: qsTr("Trend line") },
+        { id: "ray", name: qsTr("Ray") },
+        { id: "hline", name: qsTr("Horizontal line") },
+        { id: "vline", name: qsTr("Vertical line") },
+        { id: "rect", name: qsTr("Rectangle") },
+        { id: "fib", name: qsTr("Fibonacci retracement") }
+    ]
+    function pickTool(cell, id) {
+        cell.chart.tool = id
+        const t = drawTools.find(x => x.id === id)
+        toast.show(id === "hline" || id === "vline" ? qsTr("%1: click where it goes — Esc cancels").arg(t.name)
+                                                     : qsTr("%1: click two points, or drag — Esc cancels").arg(t.name))
+    }
+
     readonly property var catalogById: {
         const m = {}
         for (const d of backend.catalog)
@@ -320,7 +337,18 @@ ApplicationWindow {
     Shortcut { sequence: "S"; enabled: win.keysFree; onActivated: win.cycleScheme(1) }
     Shortcut { sequence: "Shift+S"; enabled: win.keysFree; onActivated: win.cycleScheme(-1) }
     Shortcut { sequence: "F"; enabled: win.keysFree; onActivated: { const d = win.deskItem(); if (d && win.cellCount > 1) d.maximized = d.maximized === d.focusIndex ? -1 : d.focusIndex } }
-    Shortcut { sequence: "Escape"; enabled: win.keysFree; onActivated: { const d = win.deskItem(); if (d) d.maximized = -1 } }
+    Shortcut {
+        sequence: "Escape"
+        enabled: win.keysFree
+        onActivated: {
+            const c = win.focusedCell()
+            if (c && c.chart.cancelDrawing()) return
+            const d = win.deskItem()
+            if (d) d.maximized = -1
+        }
+    }
+    Shortcut { sequence: "D"; enabled: win.keysFree; onActivated: win.withChart(c => c.openDrawMenu()) }
+    Shortcut { sequences: ["Delete", "Backspace"]; enabled: win.keysFree; onActivated: win.withChart(c => c.chart.deleteSelected()) }
     Shortcut { sequence: "R"; enabled: win.keysFree; onActivated: win.withChart(c => c.chart.resetView()) }
     Shortcut { sequence: "G"; enabled: win.keysFree; onActivated: win.toggleGrid() }
     Shortcut { sequence: "V"; enabled: win.keysFree; onActivated: win.withChart(c => c.toggle("volume")) }
@@ -774,7 +802,10 @@ ApplicationWindow {
                             { keys: "↑ ↓  + −", action: qsTr("Zoom in and out") },
                             { keys: "R", action: qsTr("Reset the chart's view") },
                             { keys: "O", action: qsTr("Log scale") },
-                            { keys: "V", action: qsTr("Volume") }
+                            { keys: "V", action: qsTr("Volume") },
+                            { keys: "D", action: qsTr("Drawing tools") },
+                            { keys: "Delete", action: qsTr("Remove the selected drawing") },
+                            { keys: "Esc", action: qsTr("Stop drawing, or unselect") }
                         ],
                         [
                             { keys: "Ctrl+T", action: qsTr("New desk") },

@@ -51,6 +51,7 @@ Rectangle {
         else if (key === "volume") view.showVolume = cfg.volume
         win.persist()
     }
+    function openDrawMenu() { drawMenu.popup(drawButton, 0, drawButton.height) }
     function cycleType(step) {
         const types = win.chartTypes.map(t => t.id)
         const i = (types.indexOf(cfg.type) + step + types.length) % types.length
@@ -128,6 +129,13 @@ Rectangle {
                 text: (win.chartTypes.find(t => t.id === view.chartType) || win.chartTypes[0]).short
                 tip: qsTr("Chart type (C)")
                 onClicked: { cell.activated(); typeMenu.popup(typeButton, 0, typeButton.height) }
+            }
+            HeaderButton {
+                id: drawButton
+                text: "✎"
+                tip: qsTr("Drawing tools (D)")
+                active: view.tool !== ""
+                onClicked: { cell.activated(); cell.openDrawMenu() }
             }
             HeaderButton {
                 text: "ƒx" + (view.indicators.length ? " " + view.indicators.length : "")
@@ -221,6 +229,23 @@ Rectangle {
                 onTriggered: cell.setType(modelData.id)
             }
         }
+    }
+
+    Menu {
+        id: drawMenu
+        Repeater {
+            model: win.drawTools
+            delegate: MenuItem {
+                required property var modelData
+                text: modelData.name
+                checkable: true
+                checked: view.tool === modelData.id
+                onTriggered: view.tool === modelData.id ? view.tool = "" : win.pickTool(cell, modelData.id)
+            }
+        }
+        MenuSeparator {}
+        MenuItem { text: qsTr("Remove the selected drawing"); enabled: view.hasSelection; onTriggered: view.deleteSelected() }
+        MenuItem { text: qsTr("Clear drawings on %1").arg(view.symbol); onTriggered: view.clearDrawings() }
     }
 
     Menu {

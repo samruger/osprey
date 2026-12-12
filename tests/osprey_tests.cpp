@@ -19,6 +19,7 @@
 
 #include "backend.h"
 #include "chartview.h"
+#include "drawings.h"
 #include "feed.h"
 #include "indicators.h"
 #include "schemes.h"
@@ -397,6 +398,105 @@ private slots:
             QPainter again(&image);
             chart.paint(&again);
         }
+    }
+
+    void drawingsAreDrawnMovedAndRemoved() {
+        QTemporaryDir dir;
+        const QString path = dir.filePath("drawings.json");
+        Drawings drawings(path);
+        ChartView chart;
+        chart.setLive(false);
+        chart.setSize(QSizeF(800, 500));
+        const Bars bars = sampleBars();
+        chart.setBarsForTest(bars);
+        chart.setSymbol("TST/USD");
+        QImage image(800, 500, QImage::Format_ARGB32);
+        auto paint = [&] {
+            QPainter painter(&image);
+            chart.paint(&painter);
+        };
+        paint();
+        const QImage before = image.copy();
+        auto list = [&] { return drawings.on("TST/USD"); };
+        auto near = [](QPointF a, QPointF b) { return std::hypot(a.x() - b.x(), a.y() - b.y()) < 1.5; };
+
+        // A trend line, dragged out: its ends are where the drag began and ended.
+        const QPointF a(300, 200), b(500, 260);
+        chart.setTool("trend");
+        chart.dragForTest(a, b);
+        QCOMPARE(list().size(), 1);
+        QCOMPARE(list()[0].type, QString("trend"));
+        QVERIFY(near(chart.pointForTest(list()[0].t1, list()[0].p1), a));
+        QVERIFY(near(chart.pointForTest(list()[0].t2, list()[0].p2), b));
+        // The tool is used up, and the new line is selected.
+        QCOMPARE(chart.tool(), QString());
+        QVERIFY(chart.hasSelection());
+
+        // A ray by two clicks; Esc between them leaves nothing.
+        chart.setTool("ray");
+        chart.clickForTest(QPointF(100, 300));
+        QVERIFY(chart.cancelDrawing());
+        QCOMPARE(list().size(), 1);
+        QCOMPARE(chart.tool(), QString("ray"));
+        chart.clickForTest(QPointF(100, 300));
+        chart.clickForTest(QPointF(200, 280));
+        QCOMPARE(list().size(), 2);
+        QCOMPARE(list()[1].type, QString("ray"));
+
+        // A horizontal line takes one click and keeps that price.
+        chart.setTool("hline");
+        chart.clickForTest(QPointF(400, 150));
+        QCOMPARE(list().size(), 3);
+        QVERIFY(std::abs(chart.pointForTest(list()[2].t1, list()[2].p1).y() - 150) < 1.5);
+        for (const char *type : {"vline", "rect", "fib"}) {
+            chart.setTool(type);
+            chart.dragForTest(QPointF(150, 120), QPointF(260, 220));
+        }
+        QCOMPARE(list().size(), 6);
+        paint();
+
+        // The trend line changes the picture along its middle.
+        bool inked = false;
+        const QPointF mid = (a + b) / 2;
+        for (int dy = -2; dy <= 2 && !inked; ++dy)
+            inked = image.pixelColor(int(mid.x()), int(mid.y()) + dy) != before.pixelColor(int(mid.x()), int(mid.y()) + dy);
+        QVERIFY(inked);
+
+        // Dragging the trend line's body moves both ends by the same amount.
+        const int trendId = list()[0].id;
+        chart.dragForTest(mid, mid + QPointF(0, 40));
+        const Drawing *moved = drawings.find("TST/USD", trendId);
+        QVERIFY(moved);
+        QVERIFY(near(chart.pointForTest(moved->t1, moved->p1), a + QPointF(0, 40)));
+        QVERIFY(near(chart.pointForTest(moved->t2, moved->p2), b + QPointF(0, 40)));
+        // Dragging an end moves just that end.
+        chart.dragForTest(b + QPointF(0, 40), QPointF(560, 330));
+        moved = drawings.find("TST/USD", trendId);
+        QVERIFY(near(chart.pointForTest(moved->t1, moved->p1), a + QPointF(0, 40)));
+        QVERIFY(near(chart.pointForTest(moved->t2, moved->p2), QPointF(560, 330)));
+
+        // Delete removes the selected one; a right-click removes the one under it.
+        QVERIFY(chart.hasSelection());
+        QVERIFY(chart.deleteSelected());
+        QCOMPARE(list().size(), 5);
+        QVERIFY(!drawings.find("TST/USD", trendId));
+        chart.clickForTest(QPointF(600, 150), true);
+        QCOMPARE(list().size(), 4);
+        // A right-click on empty chart removes nothing.
+        chart.clickForTest(QPointF(700, 420), true);
+        QCOMPARE(list().size(), 4);
+
+        // An empty-chart click still scrolls rather than drawing.
+        chart.dragForTest(QPointF(700, 400), QPointF(650, 400));
+        QCOMPARE(list().size(), 4);
+
+        // Saved, and they come back.
+        QVERIFY(drawings.flush());
+        Drawings again(path);
+        QCOMPARE(again.count("TST/USD"), 4);
+        QCOMPARE(again.on("TST/USD")[0].type, QString("ray"));
+        again.clear("TST/USD");
+        QCOMPARE(again.count("TST/USD"), 0);
     }
 
     void themeFallsBack() {

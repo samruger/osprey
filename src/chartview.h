@@ -7,6 +7,7 @@
 #include <QTimer>
 #include <QVariantList>
 
+#include "drawings.h"
 #include "feed.h"
 #include "indicators.h"
 
@@ -37,6 +38,10 @@ class ChartView : public QQuickPaintedItem {
     Q_PROPERTY(QString countdownText READ countdownText NOTIFY countdownChanged)
     Q_PROPERTY(QPointF countdownPos READ countdownPos NOTIFY countdownChanged)
     Q_PROPERTY(QColor countdownColor READ countdownColor NOTIFY countdownChanged)
+    // The drawing tool waiting for clicks ("" for none), and whether a
+    // drawing is selected (Delete removes it).
+    Q_PROPERTY(QString tool READ tool WRITE setTool NOTIFY toolChanged)
+    Q_PROPERTY(bool hasSelection READ hasSelection NOTIFY selectionChanged)
 
 public:
     explicit ChartView(QQuickItem *parent = nullptr);
@@ -76,6 +81,19 @@ public:
     Q_INVOKABLE void zoom(double factor);
     Q_INVOKABLE void pan(double bars);
     Q_INVOKABLE QString formatPrice(double value) const;
+    QString tool() const { return m_tool; }
+    void setTool(const QString &tool);
+    bool hasSelection() const { return m_selected > 0; }
+    Q_INVOKABLE bool deleteSelected();
+    // Esc: a drawing in progress, then the tool, then the selection.
+    // Returns whether there was one.
+    Q_INVOKABLE bool cancelDrawing();
+    Q_INVOKABLE void clearDrawings();
+    // For the tests: a click, a press-drag-release, or where a time and
+    // price land on screen.
+    Q_INVOKABLE void clickForTest(const QPointF &at, bool right = false);
+    Q_INVOKABLE void dragForTest(const QPointF &from, const QPointF &to);
+    Q_INVOKABLE QPointF pointForTest(double time, double price) const;
 
     // For the tests: the bars a chart shows without a network.
     void setBarsForTest(const Bars &bars);
@@ -91,6 +109,8 @@ signals:
     void liveChanged();
     void dataChanged();
     void countdownChanged();
+    void toolChanged();
+    void selectionChanged();
     void activated();
 
 protected:
@@ -137,6 +157,20 @@ private:
     void drawLine(QPainter *p, const Pane &pane, const Line &line, int shift, int from, int to, const QColor &c,
                   double width, ind::Style style, const Scheme &s);
     void drawFill(QPainter *p, const Pane &pane, const Computed &c, int from, int to, const Scheme &s);
+    void drawDrawings(QPainter *p, const Scheme &s);
+    void drawOne(QPainter *p, const Drawing &d, const Scheme &s, bool selected, bool axisLabels);
+
+    // Drawings: time <-> fractional bar index, and screen <-> (time, price)
+    // on the main pane.
+    double indexForTime(double t) const;
+    double timeForIndex(double index) const;
+    QPointF toScreen(double t, double price) const;
+    void fromScreen(const QPointF &pt, double &t, double &price) const;
+    enum class Part { None, Body, P1, P2 };
+    Part hitTest(const QPointF &pos, int &id) const;
+    void select(int id);
+    void placeAt(const QPointF &pos, bool finish);
+    bool pressDrawing(QMouseEvent *event);
 
     QString m_symbol;
     int m_interval = 60;
@@ -169,6 +203,16 @@ private:
     double m_dragScroll = 0, m_dragSpace = 8, m_dragMin = 0, m_dragMax = 1;
     bool m_dragging = false;
     QRectF m_mainRect;
+    Pane m_main;
+    QString m_tool;
+    int m_selected = 0;
+    // Placing a two-point drawing: 0 none, 1 dragging out the first press,
+    // 2 waiting for the second click.
+    int m_placing = 0;
+    Drawing m_draft;
+    QPointF m_placeFrom;
+    Part m_editPart = Part::None;
+    Drawing m_editFrom;
     QString m_countdownText;
     QPointF m_countdownPos{-1, -1};
     QColor m_countdownColor;

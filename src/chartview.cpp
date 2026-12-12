@@ -4,6 +4,7 @@
 #include <QFontMetricsF>
 #include <QLocale>
 #include <QPainter>
+#include <QCursor>
 #include <QPainterPath>
 #include <algorithm>
 #include <cmath>
@@ -43,7 +44,8 @@ double ChartView::Pane::value(double yy) const {
 }
 
 ChartView::ChartView(QQuickItem *parent) : QQuickPaintedItem(parent) {
-    setAcceptedMouseButtons(Qt::LeftButton);
+    // Right-clicks are taken only on a drawing (to remove it).
+    setAcceptedMouseButtons(Qt::LeftButton | Qt::RightButton);
     setAcceptHoverEvents(true);
     setOpaquePainting(true);
     setAntialiasing(true);
@@ -57,6 +59,13 @@ ChartView::ChartView(QQuickItem *parent) : QQuickPaintedItem(parent) {
         rebuildIndicators();
         update();
     });
+    connect(Drawings::instance(), &Drawings::changed, this, [this](const QString &symbol) {
+        if (symbol != m_symbol)
+            return;
+        if (m_selected && !Drawings::instance()->find(m_symbol, m_selected))
+            select(0);
+        update();
+    });
 }
 
 ChartView::~ChartView() { detach(); }
@@ -66,6 +75,8 @@ void ChartView::setSymbol(const QString &symbol) {
         return;
     detach();
     m_symbol = symbol;
+    m_placing = 0;
+    select(0);
     m_autoScale = true;
     m_scroll = 0;
     attach();
@@ -562,6 +573,9 @@ void ChartView::paint(QPainter *p) {
     }
     p->restore();
 
+    m_main = main;
+    drawDrawings(p, s);
+
     // The last price: a dotted line across and its label on the axis, with
     // room under it for the time left in the forming candle.
     QPointF countdownAt(-1, -1);
@@ -946,6 +960,12 @@ ChartView::Zone ChartView::zoneAt(const QPointF &pos) const {
 
 void ChartView::mousePressEvent(QMouseEvent *event) {
     emit activated();
+    if (pressDrawing(event))
+        return;
+    if (event->button() != Qt::LeftButton) {
+        event->ignore();
+        return;
+    }
     m_dragZone = zoneAt(event->position());
     m_dragFrom = event->position();
     m_dragScroll = m_scroll;
@@ -957,6 +977,25 @@ void ChartView::mousePressEvent(QMouseEvent *event) {
 }
 
 void ChartView::mouseMoveEvent(QMouseEvent *event) {
+    if (m_placing) {
+        m_mouse = event->position();
+        placeAt(event->position(), false);
+        return;
+    }
+    if (m_editPart != Part::None) {
+        const QPointF d = event->position() - m_dragFrom;
+        Drawing next = m_editFrom;
+        if (m_editPart != Part::P2) {
+            const QPointF a = toScreen(m_editFrom.t1, m_editFrom.p1) + d;
+            fromScreen(a, next.t1, next.p1);
+        }
+        if (m_editPart != Part::P1) {
+            const QPointF b = toScreen(m_editFrom.t2, m_editFrom.p2) + d;
+            fromScreen(b, next.t2, next.p2);
+        }
+        Drawings::instance()->update(m_symbol, next);
+        return;
+    }
     if (!m_dragging)
         return;
     const QPointF d = event->position() - m_dragFrom;
@@ -989,6 +1028,15 @@ void ChartView::mouseMoveEvent(QMouseEvent *event) {
 }
 
 void ChartView::mouseReleaseEvent(QMouseEvent *event) {
+    if (m_placing == 1) {
+        // A drag places both points; a click leaves the second for the next click.
+        const QPointF d = event->position() - m_placeFrom;
+        if (std::hypot(d.x(), d.y()) > 4)
+            placeAt(event->position(), true);
+        else
+            m_placing = 2;
+    }
+    m_editPart = Part::None;
     m_dragging = false;
     setKeepMouseGrab(false);
     event->accept();
@@ -1026,6 +1074,8 @@ void ChartView::wheelEvent(QWheelEvent *event) {
 void ChartView::hoverMoveEvent(QHoverEvent *event) {
     m_mouse = event->position();
     m_hover = true;
+    if (m_placing == 2)
+        placeAt(event->position(), false);
     update();
 }
 
@@ -1033,3 +1083,333 @@ void ChartView::hoverLeaveEvent(QHoverEvent *) {
     m_hover = false;
     update();
 }
+
+// ---- Drawings ----
+
+namespace {
+const double kFibLevels[] = {0, 0.236, 0.382, 0.5, 0.618, 0.786, 1};
+
+double distanceToSegment(const QPointF &p, const QPointF &a, const QPointF &b) {
+    const QPointF ab = b - a;
+    const double len2 = ab.x() * ab.x() + ab.y() * ab.y();
+    const double t = len2 > 0 ? std::clamp(QPointF::dotProduct(p - a, ab) / len2, 0.0, 1.0) : 0;
+    const QPointF q = a + t * ab;
+    return std::hypot(p.x() - q.x(), p.y() - q.y());
+}
+
+bool twoPoint(const QString &type) { return type != "hline" && type != "vline"; }
+} // namespace
+
+double ChartView::indexForTime(double t) const {
+    const int n = m_shown.size();
+    if (n == 0)
+        return 0;
+    const double step = double(m_interval) * 60;
+    if (t <= m_shown.first().time)
+        return (t - m_shown.first().time) / step;
+    if (t >= m_shown.last().time)
+        return n - 1 + (t - m_shown.last().time) / step;
+    const auto it = std::upper_bound(m_shown.begin(), m_shown.end(), t,
+                                     [](double v, const Bar &b) { return v < double(b.time); });
+    const int i = int(it - m_shown.begin()) - 1;
+    const double span = double(m_shown[i + 1].time - m_shown[i].time);
+    return i + (span > 0 ? (t - m_shown[i].time) / span : 0);
+}
+
+double ChartView::timeForIndex(double index) const {
+    const int n = m_shown.size();
+    if (n == 0)
+        return 0;
+    const double step = double(m_interval) * 60;
+    if (index <= 0)
+        return m_shown.first().time + index * step;
+    if (index >= n - 1)
+        return m_shown.last().time + (index - (n - 1)) * step;
+    const int i = int(std::floor(index));
+    return m_shown[i].time + (index - i) * double(m_shown[i + 1].time - m_shown[i].time);
+}
+
+QPointF ChartView::toScreen(double t, double price) const { return {xFor(indexForTime(t)), m_main.y(price)}; }
+
+void ChartView::fromScreen(const QPointF &pt, double &t, double &price) const {
+    t = timeForIndex(indexAt(pt.x()));
+    price = m_main.value(pt.y());
+}
+
+void ChartView::setTool(const QString &tool) {
+    if (tool == m_tool)
+        return;
+    m_tool = tool;
+    m_placing = 0;
+    setCursor(QCursor(tool.isEmpty() ? Qt::ArrowCursor : Qt::CrossCursor));
+    update();
+    emit toolChanged();
+}
+
+void ChartView::select(int id) {
+    if (id == m_selected)
+        return;
+    m_selected = id;
+    update();
+    emit selectionChanged();
+}
+
+bool ChartView::deleteSelected() {
+    if (!m_selected)
+        return false;
+    const int id = m_selected;
+    select(0);
+    return Drawings::instance()->remove(m_symbol, id);
+}
+
+bool ChartView::cancelDrawing() {
+    if (m_placing) {
+        m_placing = 0;
+        update();
+        return true;
+    }
+    if (!m_tool.isEmpty()) {
+        setTool({});
+        return true;
+    }
+    if (m_selected) {
+        select(0);
+        return true;
+    }
+    return false;
+}
+
+void ChartView::clearDrawings() {
+    select(0);
+    Drawings::instance()->clear(m_symbol);
+}
+
+ChartView::Part ChartView::hitTest(const QPointF &pos, int &id) const {
+    const QVector<Drawing> list = Drawings::instance()->on(m_symbol);
+    const double near = 6;
+    // The selected drawing's handles first, then the newest drawing on top.
+    for (int pass = 0; pass < 2; ++pass)
+        for (int k = list.size() - 1; k >= 0; --k) {
+            const Drawing &d = list[k];
+            if ((pass == 0) != (d.id == m_selected))
+                continue;
+            const QPointF a = toScreen(d.t1, d.p1), b = toScreen(d.t2, d.p2);
+            auto hit = [&](Part part) {
+                id = d.id;
+                return part;
+            };
+            if (twoPoint(d.type)) {
+                if (std::hypot(pos.x() - a.x(), pos.y() - a.y()) <= near + 2)
+                    return hit(Part::P1);
+                if (std::hypot(pos.x() - b.x(), pos.y() - b.y()) <= near + 2)
+                    return hit(Part::P2);
+            }
+            if (d.type == "hline" && std::abs(pos.y() - a.y()) <= near)
+                return hit(Part::Body);
+            if (d.type == "vline" && std::abs(pos.x() - a.x()) <= near)
+                return hit(Part::Body);
+            if (d.type == "trend" && distanceToSegment(pos, a, b) <= near)
+                return hit(Part::Body);
+            if (d.type == "ray") {
+                const QPointF dir = b - a;
+                const double len = std::hypot(dir.x(), dir.y());
+                const QPointF far = len > 0 ? a + dir / len * (width() + height()) * 2 : b;
+                if (distanceToSegment(pos, a, far) <= near)
+                    return hit(Part::Body);
+            }
+            if (d.type == "rect") {
+                const QRectF r = QRectF(a, b).normalized();
+                const bool onEdge = r.adjusted(-near, -near, near, near).contains(pos) &&
+                                    !r.adjusted(near, near, -near, -near).contains(pos);
+                if (onEdge)
+                    return hit(Part::Body);
+            }
+            if (d.type == "fib") {
+                const double x0 = std::min(a.x(), b.x()), x1 = std::max(a.x(), b.x());
+                for (double level : kFibLevels) {
+                    const double y = m_main.y(d.p2 + (d.p1 - d.p2) * level);
+                    if (pos.x() >= x0 - near && pos.x() <= x1 + near && std::abs(pos.y() - y) <= near)
+                        return hit(Part::Body);
+                }
+            }
+        }
+    id = 0;
+    return Part::None;
+}
+
+void ChartView::placeAt(const QPointF &pos, bool finish) {
+    fromScreen(pos, m_draft.t2, m_draft.p2);
+    if (finish) {
+        m_placing = 0;
+        const int id = Drawings::instance()->add(m_symbol, m_draft);
+        setTool({});
+        select(id);
+    }
+    update();
+}
+
+bool ChartView::pressDrawing(QMouseEvent *event) {
+    const QPointF pos = event->position();
+    const bool inPlot = m_shown.size() && zoneAt(pos) == Zone::Plot && m_mainRect.contains(QPointF(1, pos.y()));
+    if (event->button() == Qt::RightButton) {
+        int id = 0;
+        if (inPlot && m_tool.isEmpty() && hitTest(pos, id) != Part::None) {
+            if (m_selected == id)
+                select(0);
+            Drawings::instance()->remove(m_symbol, id);
+            event->accept();
+            return true;
+        }
+        if (m_placing || !m_tool.isEmpty()) {
+            cancelDrawing();
+            event->accept();
+            return true;
+        }
+        return false;
+    }
+    if (event->button() != Qt::LeftButton || !inPlot)
+        return false;
+    if (m_placing == 2) {
+        placeAt(pos, true);
+        event->accept();
+        return true;
+    }
+    if (!m_tool.isEmpty()) {
+        Drawing d;
+        d.type = m_tool;
+        fromScreen(pos, d.t1, d.p1);
+        d.t2 = d.t1, d.p2 = d.p1;
+        if (!twoPoint(m_tool)) {
+            const int id = Drawings::instance()->add(m_symbol, d);
+            setTool({});
+            select(id);
+        } else {
+            m_draft = d;
+            m_placing = 1;
+            m_placeFrom = pos;
+            setKeepMouseGrab(true);
+        }
+        event->accept();
+        return true;
+    }
+    int id = 0;
+    const Part part = hitTest(pos, id);
+    if (part != Part::None) {
+        select(id);
+        m_editPart = part;
+        m_editFrom = *Drawings::instance()->find(m_symbol, id);
+        m_dragFrom = pos;
+        setKeepMouseGrab(true);
+        event->accept();
+        return true;
+    }
+    select(0);
+    return false;
+}
+
+void ChartView::drawDrawings(QPainter *p, const Scheme &s) {
+    const QVector<Drawing> list = Drawings::instance()->on(m_symbol);
+    if (list.isEmpty() && !m_placing)
+        return;
+    p->save();
+    p->setRenderHint(QPainter::Antialiasing, true);
+    p->setClipRect(QRectF(0, m_main.rect.top(), m_plotWidth, m_main.rect.height()));
+    for (const Drawing &d : list)
+        drawOne(p, d, s, d.id == m_selected, false);
+    if (m_placing) {
+        Drawing draft = m_draft;
+        draft.type = m_tool;
+        drawOne(p, draft, s, true, false);
+    }
+    p->setClipping(false);
+    for (const Drawing &d : list)
+        drawOne(p, d, s, false, true);
+    p->restore();
+}
+
+void ChartView::drawOne(QPainter *p, const Drawing &d, const Scheme &s, bool selected, bool axisLabels) {
+    const QColor ink = s.accent;
+    const QPointF a = toScreen(d.t1, d.p1), b = toScreen(d.t2, d.p2);
+    QFont small = p->font();
+    small.setPixelSize(std::max(9, m_fontSize - 1));
+
+    if (axisLabels) {
+        // A horizontal line's price on the axis, like the last price's.
+        if (d.type != "hline" || a.y() < m_main.rect.top() || a.y() > m_main.rect.bottom())
+            return;
+        const QRectF box(m_plotWidth + 1, a.y() - (m_fontSize + 8) / 2, m_axisWidth - 1, m_fontSize + 8);
+        p->fillRect(box, ink);
+        const double luma = 0.299 * ink.redF() + 0.587 * ink.greenF() + 0.114 * ink.blueF();
+        p->setPen(luma > 0.6 ? QColor("#000") : QColor("#fff"));
+        p->drawText(box.adjusted(7, 0, 0, 0), Qt::AlignVCenter | Qt::AlignLeft, formatPrice(d.p1));
+        return;
+    }
+
+    p->setPen(QPen(ink, selected ? 2 : 1.4));
+    p->setBrush(Qt::NoBrush);
+    if (d.type == "trend") {
+        p->drawLine(a, b);
+    } else if (d.type == "ray") {
+        const QPointF dir = b - a;
+        const double len = std::hypot(dir.x(), dir.y());
+        p->drawLine(a, len > 0 ? a + dir / len * (width() + height()) * 2 : b);
+    } else if (d.type == "hline") {
+        p->drawLine(QPointF(0, a.y()), QPointF(m_plotWidth, a.y()));
+    } else if (d.type == "vline") {
+        p->drawLine(QPointF(a.x(), m_main.rect.top()), QPointF(a.x(), m_main.rect.bottom()));
+    } else if (d.type == "rect") {
+        QColor fill = ink;
+        fill.setAlphaF(0.12);
+        p->setBrush(fill);
+        p->drawRect(QRectF(a, b).normalized());
+        p->setBrush(Qt::NoBrush);
+    } else if (d.type == "fib") {
+        const double x0 = std::min(a.x(), b.x()), x1 = std::max(a.x(), b.x());
+        p->setFont(small);
+        int k = 0;
+        for (double level : kFibLevels) {
+            const double price = d.p2 + (d.p1 - d.p2) * level;
+            const double y = m_main.y(price);
+            const QColor c = s.palette.value(k++ % std::max<qsizetype>(1, s.palette.size()), ink);
+            p->setPen(QPen(c, selected ? 1.6 : 1.1));
+            p->drawLine(QPointF(x0, y), QPointF(x1, y));
+            p->drawText(QPointF(x0 + 4, y - 3),
+                        QStringLiteral("%1  %2").arg(QLocale().toString(level, 'f', 3), formatPrice(price)));
+        }
+        p->setPen(QPen(ink, 1, Qt::DashLine));
+        p->drawLine(a, b);
+    }
+
+    if (selected) {
+        p->setPen(QPen(ink, 1.5));
+        p->setBrush(s.bg);
+        if (twoPoint(d.type)) {
+            p->drawEllipse(a, 4, 4);
+            p->drawEllipse(b, 4, 4);
+        } else if (d.type == "hline") {
+            p->drawEllipse(QPointF(m_plotWidth / 2, a.y()), 4, 4);
+        } else {
+            p->drawEllipse(QPointF(a.x(), m_main.rect.center().y()), 4, 4);
+        }
+        p->setBrush(Qt::NoBrush);
+    }
+}
+
+void ChartView::clickForTest(const QPointF &at, bool right) {
+    const Qt::MouseButton button = right ? Qt::RightButton : Qt::LeftButton;
+    QMouseEvent press(QEvent::MouseButtonPress, at, at, button, button, Qt::NoModifier);
+    mousePressEvent(&press);
+    QMouseEvent release(QEvent::MouseButtonRelease, at, at, button, Qt::NoButton, Qt::NoModifier);
+    mouseReleaseEvent(&release);
+}
+
+void ChartView::dragForTest(const QPointF &from, const QPointF &to) {
+    QMouseEvent press(QEvent::MouseButtonPress, from, from, Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
+    mousePressEvent(&press);
+    QMouseEvent move(QEvent::MouseMove, to, to, Qt::NoButton, Qt::LeftButton, Qt::NoModifier);
+    mouseMoveEvent(&move);
+    QMouseEvent release(QEvent::MouseButtonRelease, to, to, Qt::LeftButton, Qt::NoButton, Qt::NoModifier);
+    mouseReleaseEvent(&release);
+}
+
+QPointF ChartView::pointForTest(double time, double price) const { return toScreen(time, price); }

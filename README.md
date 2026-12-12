@@ -11,6 +11,8 @@ A desk of live market charts, the way an exchange's pro view lays them out, as a
 - **Nine timeframes:** 1m, 5m, 15m, 30m, 1h, 4h, 1D, 1W and 15D. These are the ones Kraken provides.
 - **Six chart types:** candles, hollow candles, Heikin Ashi, OHLC bars, line and area.
 - **29 color schemes.** "Omarchy" follows the desktop theme live.
+- **Drawing tools:** trend line, ray, horizontal line, vertical line, rectangle and Fibonacci retracement. Each drawing is pinned to a time and price and belongs to the market, so it shows on every chart of that market at any timeframe.
+- The window title names the focused chart with its price and change, refreshed once a minute.
 - Log scale, volume, grid, a countdown to the candle's close, the day's change, and a crosshair whose legends show every value under the pointer.
 
 It's light enough for a small laptop. Charts are painted in C++, and a desk that isn't on screen costs nothing. Nine live charts use about 140 MB and about a tenth of one core.
@@ -45,6 +47,9 @@ Keys act on the focused chart, the one with the outline. Click a chart to focus 
 | `R` | Reset the chart's view |
 | `O` | Log scale |
 | `V` | Volume |
+| `D` | Drawing tools |
+| `Delete` | Remove the selected drawing |
+| `Esc` | Stop drawing, or unselect a drawing |
 | `Ctrl+T` / `Ctrl+W` | New desk / close desk |
 | `F2` | Rename desk (or double-click its tab) |
 | `Ctrl+1` – `9`, `Ctrl+Tab` | Go to a desk |
@@ -59,11 +64,13 @@ Keys act on the focused chart, the one with the outline. Click a chart to focus 
 
 **Mouse:** the wheel zooms around the pointer, and Shift+wheel or a sideways swipe scrolls. Drag a chart to scroll it. Drag the price scale to stretch it, or the time scale to zoom. Double-click the price scale to fit it again, or the chart to reset it. Middle-click a tab to close its desk.
 
+**Drawing:** pick a tool from ✎ in the chart's header (or `D`). Lines and boxes take two clicks or one drag; horizontal and vertical lines take one click. Click a drawing to select it, drag its body to move it or an end to reshape it, and press `Delete` or right-click it to remove it.
+
 ## Data and files
 
 Market data comes from Kraken's public API: `api.kraken.com` for the market list and history, and `ws.kraken.com/v2` for live candles. No account or key is involved.
 
-The desks and settings are saved in `~/.config/osprey/desks.json` as you change them.
+The desks and settings are saved in `~/.config/osprey/desks.json` as you change them, and drawings in `~/.config/osprey/drawings.json`.
 
 `osprey probe BTC/USD 1` checks the feed without a window. It loads a market's history, waits for live candles and prints them.
 

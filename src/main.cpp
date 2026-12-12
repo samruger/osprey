@@ -77,6 +77,7 @@ int main(int argc, char *argv[]) {
 
     Theme theme;
     Backend backend;
+    Drawings drawings(Drawings::defaultPath());
     Schemes schemes(&theme);
     MarketFeed feed;
     if (const QString saved = backend.settings().value("scheme").toString(); !saved.isEmpty())
