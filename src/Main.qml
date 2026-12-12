@@ -371,7 +371,7 @@ ApplicationWindow {
             id: topBar
             anchors.left: parent.left
             anchors.right: parent.right
-            height: 28
+            height: 22
             color: win.ui.panel
 
             RowLayout {
@@ -453,7 +453,7 @@ ApplicationWindow {
                                     anchors.right: parent.right
                                     anchors.verticalCenter: parent.verticalCenter
                                     width: 1
-                                    height: 14
+                                    height: 12
                                     color: win.ui.border
                                     visible: !tab.isCurrent
                                 }
@@ -463,7 +463,8 @@ ApplicationWindow {
                         HeaderButton {
                             anchors.verticalCenter: parent.verticalCenter
                             text: "+"
-                            pixelSize: 16
+                            pixelSize: 15
+                            implicitHeight: 20
                             tip: qsTr("New desk (Ctrl+T)")
                             textColor: win.ui.dim
                             onClicked: win.addDesk()
@@ -473,38 +474,32 @@ ApplicationWindow {
 
                 HeaderButton {
                     id: layoutButton
-                    implicitWidth: 34
+                    implicitWidth: 30
+                    implicitHeight: 20
                     tip: qsTr("Layout (Ctrl+L)")
                     onClicked: layoutPopup.open()
                     LayoutIcon {
-                        width: 20
-                        height: 14
+                        width: 18
+                        height: 12
                         cells: win.desks.length && win.desks[win.current] ? (win.layouts[win.desks[win.current].layout] || []) : []
                         color: win.ui.text
                     }
                 }
 
+                // The colors in use as three swatches; the scheme's name is
+                // in the tooltip and the list it opens.
                 HeaderButton {
                     id: schemeButton
-                    tip: qsTr("Colors (S)")
-                    implicitWidth: schemeRow.width + 16
+                    tip: qsTr("Colors: %1 (S)").arg(schemes.current)
+                    implicitWidth: schemeRow.width + 14
+                    implicitHeight: 20
                     onClicked: schemePopup.open()
                     Row {
                         id: schemeRow
-                        spacing: 6
-                        Row {
-                            anchors.verticalCenter: parent.verticalCenter
-                            spacing: 2
-                            Rectangle { width: 5; height: 12; radius: 1; color: win.ui.up }
-                            Rectangle { width: 5; height: 12; radius: 1; color: win.ui.down }
-                            Rectangle { width: 5; height: 12; radius: 1; color: win.ui.accent }
-                        }
-                        Text {
-                            anchors.verticalCenter: parent.verticalCenter
-                            text: schemes.current
-                            color: win.ui.text
-                            font.pixelSize: 12
-                        }
+                        spacing: 2
+                        Rectangle { width: 5; height: 11; radius: 1; color: win.ui.up }
+                        Rectangle { width: 5; height: 11; radius: 1; color: win.ui.down }
+                        Rectangle { width: 5; height: 11; radius: 1; color: win.ui.accent }
                     }
                 }
 
@@ -529,6 +524,7 @@ ApplicationWindow {
 
                 HeaderButton {
                     text: "?"
+                    implicitHeight: 20
                     tip: qsTr("Shortcuts (?)")
                     Layout.leftMargin: 6
                     onClicked: help.open()
