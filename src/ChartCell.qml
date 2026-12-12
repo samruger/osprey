@@ -73,7 +73,7 @@ Rectangle {
             spacing: 2
 
             HeaderButton {
-                text: cell.cfg.symbol + "  ▾"
+                text: view.symbol + "  ▾"
                 bold: true
                 tip: qsTr("Change market (M)")
                 onClicked: { cell.activated(); win.pickMarket(cell) }

@@ -154,7 +154,7 @@ Popup {
                 required property var modelData
                 required property int index
                 readonly property bool current: ListView.isCurrentItem
-                readonly property bool isTarget: picker.target && picker.target.cfg.symbol === modelData.symbol
+                readonly property bool isTarget: picker.target && picker.target.chart.symbol === modelData.symbol
 
                 width: ListView.view.width
                 height: 30

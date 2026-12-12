@@ -661,6 +661,21 @@ private slots:
         QTRY_VERIFY(window->title().contains(" — " + desk().value("name").toString() + " — "));
         QTest::keyClick(window, Qt::Key_Tab, Qt::ControlModifier | Qt::ShiftModifier);
 
+        // A new market shows in the chart's header and in the title.
+        QVariant focused;
+        QMetaObject::invokeMethod(window, "focusedCell", Q_RETURN_ARG(QVariant, focused));
+        auto *cell = focused.value<QObject *>();
+        QVERIFY(cell);
+        QMetaObject::invokeMethod(cell, "setSymbol", Q_ARG(QVariant, QString("LTC/ETH")));
+        auto headerShows = [&](const QString &text) {
+            for (auto *child : cell->findChildren<QObject *>())
+                if (child->property("text").toString() == text)
+                    return true;
+            return false;
+        };
+        QTRY_VERIFY(headerShows("LTC/ETH  ▾"));
+        QTRY_VERIFY(window->title().startsWith("LTC/ETH · "));
+
         // The colors cycle.
         const QString scheme = schemes.current();
         QTest::keyClick(window, Qt::Key_S);
